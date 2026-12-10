@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC Pulse 15M | Predictor</title>
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="Predictor técnico BTC-USD de 15 minutos con datos públicos de Coinbase.">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a2d;--muted:#9aa8c2;--line:#26334d;--text:#eef3ff;--green:#20c997;--red:#ff647c;--yellow:#f4c95d;--blue:#75a7ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#162443 0,#0b1020 55%);font:15px system-ui,-apple-system,Segoe UI,sans-serif;color:var(--text);padding:20px}
+main{max-width:960px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+h1{font-size:clamp(24px,5vw,34px);margin:0}.sub{color:var(--muted);margin-top:5px}
+button{background:#315fbd;color:white;border:0;border-radius:10px;padding:11px 16px;font-weight:700;font-size:14px}
+button:disabled{opacity:.5}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.card{background:rgba(18,26,45,.94);border:1px solid var(--line);border-radius:16px;padding:17px;min-width:0}
+.hero{grid-column:span 3;text-align:center;padding:25px}
+.label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.1em}
+.signal{font-size:clamp(34px,8vw,56px);font-weight:900;margin:8px 0}.up{color:var(--green)}.down{color:var(--red)}.wait{color:var(--yellow)}
+.value{font-size:24px;font-weight:750;margin-top:7px;overflow-wrap:anywhere}.small{font-size:12px;color:var(--muted);line-height:1.5;margin-top:8px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.bar{height:9px;background:#26334d;border-radius:9px;overflow:hidden;margin-top:12px}.bar>i{display:block;height:100%;width:0;background:var(--blue)}
+.status{font-size:12px;color:var(--muted);margin-top:12px}.good{color:var(--green)}.bad{color:var(--red)}
+.note{margin-top:14px;background:#191f2e;border:1px solid #51472a;padding:13px;border-radius:12px;color:#e8dba9;font-size:12px;line-height:1.5}
+footer{color:var(--muted);font-size:11px;margin:18px 2px}
+@media(max-width:650px){body{padding:13px}.grid{grid-template-columns:1fr 1fr}.hero{grid-column:span 2}.card{padding:14px}.value{font-size:20px}}
+</style>
+</head>
+<body>
+<main>
+ <div class="top">
+  <div><h1>BTC / USD · 15 minutos</h1><div class="sub">Predicción direccional de la próxima vela · Datos públicos de Coinbase</div></div>
+  <button id="refresh">Actualizar ahora</button>
+ </div>
+ <section class="grid">
+  <div class="card hero">
+   <div class="label">Sesgo técnico para la próxima vela de 15 min</div>
+   <div id="signal" class="signal wait">ESPERAR</div>
+   <div id="reason" class="small">Cargando velas cerradas de BTC-USD…</div>
+   <div class="bar"><i id="confidence"></i></div>
+   <div id="strength" class="small">Alineación: —</div>
+  </div>
+  <div class="card"><div class="label">Precio BTC/USD</div><div class="value" id="price">—</div><div class="small" id="priceTime">Esperando datos</div></div>
+  <div class="card"><div class="label">Próxima vela en</div><div class="value" id="countdown">—</div><div class="small">La señal se calcula con velas cerradas.</div></div>
+  <div class="card"><div class="label">Dirección técnica</div><div class="value" id="direction">—</div><div class="small" id="scoreText">Puntuación: —</div></div>
+  <div class="card"><div class="label">Indicadores</div>
+   <div class="row"><span>EMA 9 / EMA 21</span><b id="ema">—</b></div>
+   <div class="row"><span>RSI 14</span><b id="rsi">—</b></div>
+   <div class="row"><span>MACD</span><b id="macd">—</b></div>
+   <div class="row"><span>Volumen</span><b id="volume">—</b></div>
+  </div>
+  <div class="card"><div class="label">Datos y estado</div>
+   <div class="row"><span>Par</span><b>BTC-USD</b></div>
+   <div class="row"><span>Intervalo</span><b>15 minutos</b></div>
+   <div class="row"><span>Velas cerradas</span><b id="candles">—</b></div>
+   <div class="row"><span>Última actualización</span><b id="updated">—</b></div>
+   <div class="status" id="status">Conectando…</div>
+  </div>
+ </section>
+ <div class="note"><b>Importante:</b> Esto es un estimador técnico, no una predicción garantizada ni asesoría financiera. “ARRIBA” y “ABAJO” indican sesgo de la próxima vela, no aseguran el resultado. Si los indicadores no coinciden, los datos están atrasados o la señal es débil, mostrará “ESPERAR”. No opera ni coloca apuestas automáticamente.</div>
+ <footer>Fuente: endpoint público de velas de Coinbase Exchange. Actualización automática cada 60 segundos. La señal usa únicamente velas de 15 minutos ya cerradas para evitar leer una vela incompleta.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const API = 'https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=900';
+let lastData = null;
+
+function ema(values, period){
+  const k=2/(period+1); let e=values[0];
+  for(let i=1;i<values.length;i++) e=values[i]*k+e*(1-k);
+  return e;
+}
+function rsi(values, period=14){
+  if(values.length<=period) return NaN;
+  let gains=0, losses=0;
+  for(let i=1;i<=period;i++){
+    const d=values[i]-values[i-1];
+    if(d>0) gains+=d; else losses-=d;
+  }
+  let avgGain=gains/period, avgLoss=losses/period;
+  for(let i=period+1;i<values.length;i++){
+    const d=values[i]-values[i-1];
+    avgGain=(avgGain*(period-1)+Math.max(d,0))/period;
+    avgLoss=(avgLoss*(period-1)+Math.max(-d,0))/period;
+  }
+  if(avgLoss===0) return avgGain===0 ? 50 : 100;
+  const rs=avgGain/avgLoss;
+  return 100-(100/(1+rs));
+}
+function emaSeries(values, period){
+  const k=2/(period+1), out=[];
+  let current=values[0];
+  out.push(current);
+  for(let i=1;i<values.length;i++){
+    current=values[i]*k+current*(1-k);
+    out.push(current);
+  }
+  return out;
+}
+function macd(values){
+  // MACD 12/26 y línea de señal EMA 9 sobre la serie completa.
+  const e12=emaSeries(values,12), e26=emaSeries(values,26);
+  const line=e12.map((v,i)=>v-e26[i]);
+  const signal=emaSeries(line,9);
+  return {line:line[line.length-1], signal:signal[signal.length-1]};
+}
+function money(n){return n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});}
+function fmt(n,d=2){return Number(n).toFixed(d);}
+function analyze(c){
+  const closes=c.map(x=>x.close), vols=c.map(x=>x.volume);
+  const e9=emaSeries(closes,9).at(-1);
+  const e21=emaSeries(closes,21).at(-1);
+  const rv=rsi(closes,14), m=macd(closes);
+  const last=c[c.length-1], prev=c[c.length-2];
+  const avgVol=vols.slice(-21,-1).reduce((a,b)=>a+b,0)/Math.max(1,vols.slice(-21,-1).length);
+  const volConfirm=last.volume>=avgVol;
+  let score=0, notes=[];
+  if(e9>e21){score+=1;notes.push('EMA 9 sobre EMA 21');}
+  else if(e9<e21){score-=1;notes.push('EMA 9 bajo EMA 21');}
+  if(m.line>m.signal){score+=1;notes.push('MACD alcista');}
+  else if(m.line<m.signal){score-=1;notes.push('MACD bajista');}
+  if(rv>=52 && rv<=70){score+=1;notes.push('RSI con impulso comprador');}
+  else if(rv<=48 && rv>=30){score-=1;notes.push('RSI con impulso vendedor');}
+  if(last.close>prev.close){score+=0.5;notes.push('último cierre subió');}
+  else if(last.close<prev.close){score-=0.5;notes.push('último cierre bajó');}
+  if(volConfirm) notes.push('volumen sobre su promedio reciente');
+  const abs=Math.abs(score);
+  let sig='ESPERAR', cls='wait', strength='Baja';
+  if(score>=2.5 && volConfirm){sig='ARRIBA';cls='up';strength=abs>=3?'Alta':'Moderada';}
+  else if(score<=-2.5 && volConfirm){sig='ABAJO';cls='down';strength=abs>=3?'Alta':'Moderada';}
+  else if(Math.abs(score)>=2.5 && !volConfirm){notes.push('volumen sin confirmación: no se emite señal');}
+  // RSI extremo invalida entrada direccional por posible agotamiento.
+  if((sig==='ARRIBA' && rv>75)||(sig==='ABAJO' && rv<25)){sig='ESPERAR';cls='wait';strength='Insuficiente';notes.push('RSI extremo: posible agotamiento');}
+  return {last,e9,e21,rv,m,score,notes,sig,cls,strength,avgVol,volConfirm};
+}
+async function load(){
+  $('refresh').disabled=true;$('status').textContent='Consultando Coinbase…';
+  try{
+    const res=await fetch(API,{cache:'no-store',headers:{'Accept':'application/json'}});
+    if(!res.ok) throw new Error('Coinbase respondió HTTP '+res.status);
+    const raw=await res.json();
+    if(!Array.isArray(raw)||raw.length<40) throw new Error('No hay suficientes velas para calcular indicadores.');
+    const now=Math.floor(Date.now()/1000);
+    const candles=raw.map(a=>({time:a[0],low:a[1],high:a[2],open:a[3],close:a[4],volume:a[5]}))
+      .filter(x=>x.time+900<=now).sort((a,b)=>a.time-b.time);
+    if(candles.length<30) throw new Error('Datos insuficientes de velas cerradas.');
+    const a=analyze(candles);lastData=a;
+    $('signal').textContent=a.sig;$('signal').className='signal '+a.cls;
+    $('reason').textContent=a.notes.join(' · ')||'Sin confirmaciones técnicas suficientes.';
+    const aligned=Math.abs(a.score);
+    $('strength').textContent='Alineación de indicadores: '+fmt(aligned,1)+' / 3.5 · Fuerza: '+a.strength+' · Volumen: '+(a.volConfirm?'confirma':'no confirma');
+    $('confidence').style.width=(Math.min(100,aligned/3.5*100))+'%';
+    $('price').textContent=money(a.last.close);
+    $('priceTime').textContent='Último cierre confirmado: '+new Date(a.last.time*1000).toLocaleString();
+    $('direction').textContent=a.score>0?'Sesgo alcista':a.score<0?'Sesgo bajista':'Neutral';
+    $('scoreText').textContent='Puntuación técnica: '+fmt(a.score,1)+' / 3.5';
+    $('ema').textContent=money(a.e9)+' / '+money(a.e21);
+    $('rsi').textContent=fmt(a.rv,1);
+    $('macd').textContent=a.m.line>a.m.signal?'Alcista':a.m.line<a.m.signal?'Bajista':'Neutral';
+    $('volume').textContent=a.volConfirm?'Sobre promedio':'Bajo promedio';
+    $('candles').textContent=candles.length;
+    $('updated').textContent=new Date().toLocaleTimeString();
+    $('status').textContent='Datos recibidos correctamente · Coinbase';
+    $('status').className='status good';
+  }catch(e){
+    $('status').textContent='No se pudo actualizar: '+e.message+' · Comprueba la conexión o vuelve a intentarlo.';
+    $('status').className='status bad';
+    $('signal').textContent='SIN DATOS';$('signal').className='signal wait';
+    $('reason').textContent='No se emite señal cuando no se pueden verificar los datos.';
+  }finally{$('refresh').disabled=false;}
+}
+function tick(){
+  const now=Math.floor(Date.now()/1000), next=(Math.floor(now/900)+1)*900, left=next-now;
+  $('countdown').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');
+}
+$('refresh').addEventListener('click',load);
+load();tick();setInterval(tick,1000);setInterval(load,60000);
+</script>
+</body>
+</html>
