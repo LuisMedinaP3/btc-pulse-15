@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>BNB Pulse15 Predictor</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d30;--muted:#9aa9bf;--line:#26364d;--text:#eef4ff;--green:#20c997;--red:#ff647c;--yellow:#f6c85f}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#172944,var(--bg) 55%);color:var(--text);font:16px system-ui,-apple-system,Segoe UI,sans-serif;padding:22px 14px 40px}
+main{max-width:760px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.eyebrow{color:#83a7d8;font-size:12px;letter-spacing:2px;font-weight:700}.title{font-size:clamp(25px,6vw,38px);margin:5px 0}.sub{color:var(--muted);margin:0 0 20px}.pill{border:1px solid var(--line);padding:7px 11px;border-radius:99px;color:var(--muted);font-size:12px}
+.card{background:linear-gradient(145deg,#16243a,#101a2b);border:1px solid var(--line);border-radius:18px;padding:18px;margin:13px 0;box-shadow:0 12px 35px #0003}
+.signal{font-size:clamp(34px,9vw,54px);font-weight:850;letter-spacing:1px;margin:6px 0}.wait{color:var(--yellow)}.up{color:var(--green)}.down{color:var(--red)}
+.label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1.2px}.price{font-size:clamp(27px,7vw,38px);font-weight:750;font-variant-numeric:tabular-nums;margin-top:6px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.metric{background:#0b1423;border:1px solid #223149;border-radius:13px;padding:13px}.metric strong{display:block;font-size:19px;margin-top:5px;font-variant-numeric:tabular-nums}.detail{color:var(--muted);font-size:13px;line-height:1.55}.status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}.dot{width:8px;height:8px;border-radius:50%;background:var(--yellow)}button{border:0;border-radius:12px;background:#d9e8ff;color:#10203a;font-weight:750;padding:12px 18px;font-size:15px}button:active{transform:scale(.98)}.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.foot{color:#8292aa;font-size:12px;line-height:1.6;margin-top:18px}
+@media(max-width:420px){body{padding:16px 11px 30px}.card{padding:15px}.grid{gap:8px}.metric{padding:11px}}
+</style>
+</head>
+<body><main>
+<div class="top"><div><div class="eyebrow">PULSE15 · MARKET ANALYSIS</div><h1 class="title">BNB / USDT</h1><p class="sub">Predictor de dirección · Marco de 15 minutos</p></div><span class="pill">BINANCE MARKET DATA</span></div>
+<section class="card">
+ <div class="label">Señal actual</div><div id="signal" class="signal wait">ESPERAR</div>
+ <div id="reason" class="detail">Conectando con los datos públicos del mercado…</div>
+ <div style="height:14px"></div><div class="status"><span class="dot" id="dot"></span><span id="status">Conectando…</span></div>
+</section>
+<section class="card"><div class="label">Último precio de cierre confirmado</div><div class="price" id="price">—</div><div class="detail" id="candleTime">Esperando una vela cerrada de 15 minutos</div></section>
+<section class="card"><div class="label" style="margin-bottom:12px">Indicadores técnicos</div><div class="grid">
+ <div class="metric"><span class="label">EMA 9</span><strong id="ema9">—</strong></div>
+ <div class="metric"><span class="label">EMA 21</span><strong id="ema21">—</strong></div>
+ <div class="metric"><span class="label">RSI (14)</span><strong id="rsi">—</strong></div>
+ <div class="metric"><span class="label">MACD / Señal</span><strong id="macd">—</strong></div>
+ <div class="metric"><span class="label">Volumen reciente</span><strong id="volume">—</strong></div>
+ <div class="metric"><span class="label">Tendencia EMA</span><strong id="trend">—</strong></div>
+</div></section>
+<section class="card"><div class="actions"><button id="refresh">Actualizar ahora</button><span class="detail" id="updated">Actualización automática cada 60 segundos</span></div></section>
+<p class="foot">Fuente: velas públicas BNBUSDT de Binance, intervalo 15m. Se excluyen velas todavía abiertas. La señal requiere coincidencia de tendencia, RSI, MACD y volumen; si faltan datos o los indicadores no coinciden, muestra ESPERAR. Herramienta informativa: no realiza operaciones y no garantiza resultados. No es asesoramiento financiero.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function ema(values,period){const k=2/(period+1);let out=Array(values.length).fill(null);let seed=values.slice(0,period).reduce((a,b)=>a+b,0)/period;out[period-1]=seed;for(let i=period;i<values.length;i++)out[i]=values[i]*k+out[i-1]*(1-k);return out}
+function rsiWilder(values,period=14){let out=Array(values.length).fill(null);if(values.length<=period)return out;let gains=0,losses=0;for(let i=1;i<=period;i++){let d=values[i]-values[i-1];gains+=Math.max(d,0);losses+=Math.max(-d,0)}let ag=gains/period,al=losses/period;out[period]=al===0?100:100-100/(1+ag/al);for(let i=period+1;i<values.length;i++){let d=values[i]-values[i-1];ag=(ag*(period-1)+Math.max(d,0))/period;al=(al*(period-1)+Math.max(-d,0))/period;out[i]=al===0?100:100-100/(1+ag/al)}return out}
+function sma(values,period){if(values.length<period)return null;return values.slice(-period).reduce((a,b)=>a+b,0)/period}
+function setStatus(msg,ok=false){$('status').textContent=msg;$('dot').style.background=ok?'#20c997':'#f6c85f'}
+async function update(){
+ $('refresh').disabled=true;setStatus('Consultando datos públicos…');
+ try{
+  const url='https://data-api.binance.vision/api/v3/klines?symbol=BNBUSDT&interval=15m&limit=200';
+  const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);
+  const raw=await response.json();if(!Array.isArray(raw))throw new Error('Respuesta de mercado no válida');
+  const now=Date.now(),closed=raw.filter(k=>Number(k[6])<now-1000);
+  if(closed.length<60)throw new Error('No hay suficientes velas cerradas para calcular los indicadores');
+  const close=closed.map(k=>Number(k[4])),vol=closed.map(k=>Number(k[5]));
+  const e9=ema(close,9),e21=ema(close,21),r=rsiWilder(close,14);
+  const e12=ema(close,12),e26=ema(close,26),macdLine=close.map((_,i)=>e12[i]!==null&&e26[i]!==null?e12[i]-e26[i]:null);
+  const validMacd=macdLine.filter(v=>v!==null),sigValid=ema(validMacd,9),sig=Array(close.length).fill(null);let j=0;
+  for(let i=0;i<macdLine.length;i++)if(macdLine[i]!==null){sig[i]=sigValid[j++];}
+  const i=close.length-1,last=closed[i],price=close[i],volumeAvg=sma(vol.slice(0,i),20),volumeOk=volumeAvg!==null&&vol[i]>volumeAvg;
+  const bullish=e9[i]>e21[i]&&r[i]>=50&&r[i]<70&&macdLine[i]>sig[i]&&volumeOk;
+  const bearish=e9[i]<e21[i]&&r[i]<=50&&r[i]>30&&macdLine[i]<sig[i]&&volumeOk;
+  let signal='ESPERAR',cls='wait',reason='Los indicadores no están suficientemente alineados para confirmar dirección.';
+  if(bullish){signal='ARRIBA';cls='up';reason='EMA 9 sobre EMA 21, RSI en zona alcista, MACD sobre su señal y volumen superior a su media reciente.'}
+  else if(bearish){signal='ABAJO';cls='down';reason='EMA 9 bajo EMA 21, RSI en zona bajista, MACD bajo su señal y volumen superior a su media reciente.'}
+  if(!volumeOk)reason='Volumen no confirmado por encima de su media de 20 velas; no se emite señal direccional.';
+  $('signal').textContent=signal;$('signal').className='signal '+cls;$('reason').textContent=reason;
+  $('price').textContent='$'+fmt(price);$('candleTime').textContent='Vela cerrada: '+new Date(Number(last[6])).toLocaleString();
+  $('ema9').textContent=fmt(e9[i]);$('ema21').textContent=fmt(e21[i]);$('rsi').textContent=r[i].toFixed(1);
+  $('macd').textContent=macdLine[i].toFixed(4)+' / '+sig[i].toFixed(4);
+  $('volume').textContent=volumeOk?'Sobre la media':'Bajo / igual a media';$('trend').textContent=e9[i]>e21[i]?'Alcista':e9[i]<e21[i]?'Bajista':'Neutral';
+  setStatus('Datos recibidos correctamente · Binance',true);$('updated').textContent='Última consulta: '+new Date().toLocaleTimeString();
+ }catch(err){$('signal').textContent='ESPERAR';$('signal').className='signal wait';$('reason').textContent='No se puede confirmar una señal: '+err.message+'. Se volverá a intentar automáticamente.';setStatus('Sin datos confirmados');}
+ finally{$('refresh').disabled=false}
+}
+$('refresh').addEventListener('click',update);update();setInterval(update,60000);
+</script></body></html>
