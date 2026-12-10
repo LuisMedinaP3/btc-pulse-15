@@ -32,11 +32,11 @@ footer{color:var(--muted);font-size:11px;margin:18px 2px}
  </div>
  <section class="grid">
   <div class="card hero">
-   <div class="label">Señal para la próxima vela de 15 min</div>
+   <div class="label">Sesgo técnico para la próxima vela de 15 min</div>
    <div id="signal" class="signal wait">ESPERAR</div>
    <div id="reason" class="small">Cargando velas cerradas de BTC-USD…</div>
    <div class="bar"><i id="confidence"></i></div>
-   <div id="strength" class="small">Confirmación: —</div>
+   <div id="strength" class="small">Alineación: —</div>
   </div>
   <div class="card"><div class="label">Precio BTC/USD</div><div class="value" id="price">—</div><div class="small" id="priceTime">Esperando datos</div></div>
   <div class="card"><div class="label">Próxima vela en</div><div class="value" id="countdown">—</div><div class="small">La señal se calcula con velas cerradas.</div></div>
@@ -69,22 +69,38 @@ function ema(values, period){
   return e;
 }
 function rsi(values, period=14){
+  if(values.length<=period) return NaN;
   let gains=0, losses=0;
-  for(let i=values.length-period;i<values.length;i++){
-    const d=values[i]-values[i-1]; if(d>0) gains+=d; else losses-=d;
+  for(let i=1;i<=period;i++){
+    const d=values[i]-values[i-1];
+    if(d>0) gains+=d; else losses-=d;
   }
-  if(losses===0) return 100;
-  const rs=(gains/period)/(losses/period);
+  let avgGain=gains/period, avgLoss=losses/period;
+  for(let i=period+1;i<values.length;i++){
+    const d=values[i]-values[i-1];
+    avgGain=(avgGain*(period-1)+Math.max(d,0))/period;
+    avgLoss=(avgLoss*(period-1)+Math.max(-d,0))/period;
+  }
+  if(avgLoss===0) return avgGain===0 ? 50 : 100;
+  const rs=avgGain/avgLoss;
   return 100-(100/(1+rs));
 }
-function macd(values){
-  // MACD 12/26 y señal 9 calculados sobre toda la serie disponible.
-  const k12=2/13,k26=2/27; let e12=values[0],e26=values[0],arr=[];
-  for(let i=0;i<values.length;i++){
-    if(i){e12=values[i]*k12+e12*(1-k12);e26=values[i]*k26+e26*(1-k26);}
-    arr.push(e12-e26);
+function emaSeries(values, period){
+  const k=2/(period+1), out=[];
+  let current=values[0];
+  out.push(current);
+  for(let i=1;i<values.length;i++){
+    current=values[i]*k+current*(1-k);
+    out.push(current);
   }
-  return {line:arr[arr.length-1], signal:ema(arr.slice(-Math.min(9,arr.length)),9)};
+  return out;
+}
+function macd(values){
+  // MACD 12/26 y línea de señal EMA 9 sobre la serie completa.
+  const e12=emaSeries(values,12), e26=emaSeries(values,26);
+  const line=e12.map((v,i)=>v-e26[i]);
+  const signal=emaSeries(line,9);
+  return {line:line[line.length-1], signal:signal[signal.length-1]};
 }
 function money(n){return n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});}
 function fmt(n,d=2){return Number(n).toFixed(d);}
@@ -108,12 +124,12 @@ function analyze(c){
   if(volConfirm) notes.push('volumen sobre su promedio reciente');
   const abs=Math.abs(score);
   let sig='ESPERAR', cls='wait', strength='Baja';
-  if(score>=2.5){sig='ARRIBA';cls='up';strength=abs>=3?'Mayor':'Moderada';}
-  else if(score<=-2.5){sig='ABAJO';cls='down';strength=abs>=3?'Mayor':'Moderada';}
+  if(score>=2.5 && volConfirm){sig='ARRIBA';cls='up';strength=abs>=3?'Alta':'Moderada';}
+  else if(score<=-2.5 && volConfirm){sig='ABAJO';cls='down';strength=abs>=3?'Alta':'Moderada';}
+  else if(Math.abs(score)>=2.5 && !volConfirm){notes.push('volumen sin confirmación: no se emite señal');}
   // RSI extremo invalida entrada direccional por posible agotamiento.
   if((sig==='ARRIBA' && rv>75)||(sig==='ABAJO' && rv<25)){sig='ESPERAR';cls='wait';strength='Insuficiente';notes.push('RSI extremo: posible agotamiento');}
-  const agreement=Math.round(Math.min(100,Math.abs(score)/3.5*100));
-  return {last,e9,e21,rv,m,score,notes,sig,cls,strength,agreement,avgVol,volConfirm};
+  return {last,e9,e21,rv,m,score,notes,sig,cls,strength,avgVol,volConfirm};
 }
 async function load(){
   $('refresh').disabled=true;$('status').textContent='Consultando Coinbase…';
@@ -129,8 +145,9 @@ async function load(){
     const a=analyze(candles);lastData=a;
     $('signal').textContent=a.sig;$('signal').className='signal '+a.cls;
     $('reason').textContent=a.notes.join(' · ')||'Sin confirmaciones técnicas suficientes.';
-    $('strength').textContent='Confirmación técnica: '+a.agreement+'% · Fuerza: '+a.strength+' (no es probabilidad de acierto)';
-    $('confidence').style.width=a.agreement+'%';
+    const aligned=Math.abs(a.score);
+    $('strength').textContent='Alineación de indicadores: '+fmt(aligned,1)+' / 3.5 · Fuerza: '+a.strength+' · Volumen: '+(a.volConfirm?'confirma':'no confirma');
+    $('confidence').style.width=(Math.min(100,aligned/3.5*100))+'%';
     $('price').textContent=money(a.last.close);
     $('priceTime').textContent='Último cierre confirmado: '+new Date(a.last.time*1000).toLocaleString();
     $('direction').textContent=a.score>0?'Sesgo alcista':a.score<0?'Sesgo bajista':'Neutral';
